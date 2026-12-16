@@ -12,3 +12,4 @@ web_data/
 inspect-bundle.py
 web_check/ inspect-bundle.py
 inspect_bundle.py
+.venv312/
