@@ -7,7 +7,11 @@ tyre degradation or a car-setup cause (a test enforces the wording).
 > Not affiliated with Formula 1. This repository contains **code only, no F1 data**. See
 > [docs/DATA_POLICY.md](docs/DATA_POLICY.md) before sharing any data you download.
 
-## Project status (updated 5 Nov 2026)
+**Worked example:** Piastri vs Norris, 2026 Japanese GP. Over 41 paired laps Piastri was faster by a median of **+0.212 s** (95% bootstrap CI +0.093 to +0.349, sign test p = 0.012). The 11 clear-air laps alone are too few to confirm it (CI includes zero). Read the full [design write-up](docs/WRITEUP.md).
+
+<img src="docs/images/architecture.png" alt="Analyser architecture" width="760"/>
+
+## Project status (updated 16 Dec 2026)
 | Part | Status |
 |---|---|
 | Statistics, lap cleaning, stints, telemetry alignment, findings | Done; tested on synthetic data with known answers |
@@ -17,7 +21,7 @@ tyre degradation or a car-setup cause (a test enforces the wording).
 | Full two-driver analysis on real 2026 data | Runs end to end on Japan 2026 (PIA vs NOR, one race, one lap pair). Lap/sector arithmetic checks pass; the telemetry delta curve matches the official sector-split differences within 0.01 s and the final lap-time difference exactly. Telemetry positions inside braking zones carry about 10-20 m uncertainty and OpenF1 speed data can contain stale repeated samples (repaired and counted). Not validated on other races |
 | All 2026 rounds (`build_season`), weekly updates, predictor | Planned, not built |
 
-36 tests, no network needed. Roadmap and theory: see the technical report (docs/).
+36 tests, no network needed (about a minute on my machine). Design decisions, results and limitations: [docs/WRITEUP.md](docs/WRITEUP.md). Methods detail: [docs/METHODS_AND_LIMITS.md](docs/METHODS_AND_LIMITS.md).
 
 ## What it produces
 `outputs/<year>_<gp>_<session>_<A>-vs-<B>/`
@@ -34,6 +38,7 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -e ".[dev]"
 python -m pytest -q                                     # 36 tests on synthetic data and a simulated OpenF1 server, no internet needed
 ```
+Tested on Windows 11 with Python 3.12.10. A pre-release Python 3.15 crashed the tests and the build, so use a stable 3.12 environment. The saved-analysis build takes about 9 s from a warm cache.
 
 ## Run
 **Website (recommended, OpenF1 source, includes 2026):**
@@ -58,13 +63,14 @@ Since about 15 Oct 2026 F1's timing archive returns HTTP 401, so FastF1 cannot l
 ## Method in six lines
 1. **Clean laps**: drop lap 1, in/out laps, non-green track status, deleted laps, FastF1 `IsAccurate=False`, laps > 107 % of the driver's best valid lap. Every exclusion is counted in `tables/exclusion_summary.csv`.
 2. **Traffic proxy**: gap to the car ahead at the timing line < 1.5 s (this lap or previous).
-3. **Pace gap**: laps paired by lap number and compound; median delta with bootstrap 95 % CI, share of laps won, clear-air-only repeat, leave-one-out check, best-lap vs top-5 vs median gap.
+3. **Pace gap**: laps paired by lap number and compound; median delta with bootstrap 95 % CI, two-sided sign test, share of laps won, clear-air-only repeat, leave-one-out check, best-lap vs top-5 vs median gap.
 4. **Telemetry**: two laps (matched pair on same compound in clear air, else fastest, reason logged) resampled to 5 m; B's distance rescaled to A's length; delta-time curve; 25 mini-sectors; per-corner brake point, minimum speed, full-throttle point, entry/exit time gain.
 5. **Stints**: OLS slope of lap time vs tyre age with SE, repeated (a) raw, (b) under assumed fuel benefits 0-0.04 s/lap, (c) relative to the field median, (d) clear-air laps only. These are *apparent trends*, not tyre degradation rates.
 6. **Findings**: generated with evidence, robustness, caveat, and "data needed" for each; you keep 3-5 and rewrite them.
 
 ## Layout
 ```
+docs/             WRITEUP.md  images/  (design write-up and diagrams)
 src/f1analyser/   data.py openf1.py laps.py stints.py telemetry.py stats.py findings.py service.py webplots.py plots.py report.py pipeline.py cli.py build_web.py build_season.py demo.py
 app/              streamlit_app.py (website)
 tests/            synthetic-data tests (known gap, known slope, known time-loss zone)
@@ -73,12 +79,4 @@ docs/             DATA_SOURCE.md  DATA_SOURCE_OPENF1.md  DATA_POLICY.md  METHODS
 
 ## Limitations (read before quoting results)
 No fuel mass, tyre temperature/pressure, brake pressure, steering, ride height or engine mode in public data.
-FastF1 `Brake` is on/off. Telemetry is ~4-5 Hz. Results describe one session and two drivers.
-
-## Website
-```bash
-python -m f1analyser.build_web --year 2026 --gp Japan --screen              # OpenF1 (default source)
-python -m f1analyser.build_web --year 2026 --gp Japan --drivers PER BOT
-python -m streamlit run app/streamlit_app.py                                # choose "Saved analyses"
-python -m f1analyser.build_web --demo                                       # SYNTHETIC demo bundle
-```
+FastF1 `Brake` is on/off. Telemetry is ~4-5 Hz. Results describe one session and two drivers. Laps within a race are not independent, so the intervals are likely too narrow; the write-up reports a block-bootstrap check.
